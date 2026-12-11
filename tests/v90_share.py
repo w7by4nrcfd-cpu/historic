@@ -3,7 +3,7 @@
 import glob, json, os, re
 from PIL import Image
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dist')
-BASE = 'https://w7by4nrcfd-cpu.github.io/historic/'
+BASE = 'https://atlas.byyaan.com/'
 R = []
 def ok(n, c, x=''):
     R.append(bool(c)); print(('PASS' if c else 'FAIL'), n, x)

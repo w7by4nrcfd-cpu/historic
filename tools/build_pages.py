@@ -4,7 +4,8 @@
 import json, html, os, re, shutil, datetime
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dist')
-BASE_URL = 'https://w7by4nrcfd-cpu.github.io/historic/'
+# الدومين الأساسي: مصدر واحد لكل canonical وog:url وsitemap وrobots. يمكن تغييره بمتغير البيئة ATLAS_SITE_URL
+BASE_URL = os.environ.get('ATLAS_SITE_URL', 'https://atlas.byyaan.com/').rstrip('/') + '/'
 TODAY = datetime.date.today().isoformat()
 TYPES = {'civilization': 'حضارة ودولة', 'city': 'مدينة', 'person': 'شخصية', 'event': 'حدث', 'science': 'علوم واكتشافات'}
 esc = lambda s: html.escape(str(s or ''), quote=True)
@@ -13,7 +14,22 @@ d = json.load(open(os.path.join(ROOT, 'content.json'), encoding='utf-8'))
 civs = d['civilizations']
 items = civs + d['entries']
 byid = {x['id']: x for x in items}
-shell = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+sources = {s['id']: s for s in d['sources']}
+
+
+def site_shell():
+    """يوحّد عناوين الصفحة الرئيسية (canonical وog:url وog:image) مع BASE_URL، فلا يبقى عنوان دومين قديم بعد أي بناء."""
+    p = os.path.join(ROOT, 'index.html')
+    h0 = open(p, encoding='utf-8').read()
+    h = re.sub(r'<link rel="canonical" href="[^"]*">', f'<link rel="canonical" href="{BASE_URL}">', h0, count=1)
+    h = re.sub(r'<meta property="og:url" content="[^"]*">', f'<meta property="og:url" content="{BASE_URL}">', h, count=1)
+    h = re.sub(r'<meta property="og:image" content="[^"]*">', f'<meta property="og:image" content="{BASE_URL}assets/og.jpg">', h, count=1)
+    if h != h0:
+        open(p, 'w', encoding='utf-8').write(h)
+    return h
+
+
+shell = site_shell()
 
 
 def civ_of(x):
@@ -26,6 +42,45 @@ def civ_of(x):
         if c['id'] in (x.get('relatedIds') or []):
             return c
     return None
+
+
+MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+
+
+def accessed(v):
+    m = re.match(r'^(\d{4})-(\d{2})-(\d{2})$', v or '')
+    return f'{int(m.group(3))} {MONTHS[int(m.group(2)) - 1]} {m.group(1)}' if m else ''
+
+
+def sources_html(x):
+    """قسم «المصادر والمراجع» في الصفحة الثابتة: المراجع المسجلة فقط، بلا تكرار، وأرقامها لكل قسم إن اختلفت."""
+    secs = x.get('sections', [])
+    vis = [s for s in secs if s['text'] != x['summary']]
+    ids = []
+    for i in (x.get('sourceIds') or []) + [i for s in secs for i in (s.get('sourceIds') or [])]:
+        r = sources.get(i)
+        if r and (r.get('title') or (r.get('url') or '').startswith('http')) and i not in ids:
+            ids.append(i)
+    if not ids:
+        return ''
+    num = {i: n + 1 for n, i in enumerate(ids)}
+    sets = [sorted((i for i in dict.fromkeys(s.get('sourceIds') or []) if i in num), key=num.get) for s in vis]
+    same = not vis or all(len(a) == len(ids) for a in sets)
+    if same:
+        scope = f'<p class="src-scope">{"مرجع" if len(ids) == 1 else "مراجع"} على مستوى الموضوع: تستند إليها أقسام هذه الصفحة كلها.</p>'
+    else:
+        scope = ('<p class="src-scope">تختلف مراجع أقسام هذه الصفحة، وهذه أرقامها لكل قسم:</p><ul class="src-map">' +
+                 ''.join(f'<li><span>{esc(s["title"])}</span><span class="src-nums">{"، ".join(str(num[i]) for i in a) or "—"}</span></li>' for s, a in zip(vis, sets)) + '</ul>')
+    lis = []
+    for i in ids:
+        r = sources[i]
+        u = r.get('url') if (r.get('url') or '').startswith('http') else ''
+        t = r.get('title') or re.sub(r'^www\.', '', re.sub(r'^https?://([^/]+).*$', r'\1', u))
+        meta = ' · '.join(v for v in [r.get('type'), ('اطلعنا عليه في ' + accessed(r.get('accessed'))) if accessed(r.get('accessed')) else ''] if v)
+        link = f'<a href="{esc(u)}" target="_blank" rel="noopener noreferrer">{esc(t)} ↗</a>' if u else f'<span>{esc(t)}</span>'
+        lis.append(f'<li id="ref-{num[i]}"><b class="src-n">{num[i]}</b>{link}' + (f'<small>{esc(meta)}</small>' if meta else '') + '</li>')
+    return (f'<details class="sources-box" id="sources"><summary>المصادر والمراجع <small>({len(ids)})</small></summary>'
+            f'<div class="sources-body">{scope}<ol class="source-list">{"".join(lis)}</ol></div></details>')
 
 
 def period(x):
@@ -76,6 +131,7 @@ def page(x):
         body.append(f'<p class="note-small">الفترة: {esc(period(x))}</p>')
     if rel:
         body.append('<section><h2>اقرأ أيضًا</h2><ul>' + ''.join(f'<li><a href="t/{esc(r["id"])}/">{esc(r["title"])}</a></li>' for r in rel[:8]) + '</ul></section>')
+    body.append(sources_html(x))
     body.append('<p><a class="primary" href="#/topic/' + esc(x['id']) + '">افتح الموضوع في أطلس ←</a> <a class="text-link" href="t/">فهرس كل الموضوعات</a></p></article></div>')
     about = {'person': 'Person', 'city': 'Place', 'event': 'Event', 'civilization': 'Organization'}.get(x['type'], 'Thing')
     org = {'@type': 'Organization', 'name': 'أطلس', 'url': BASE_URL}
@@ -139,7 +195,7 @@ method_main = ('<div class="container page-head"><div class="breadcrumb"><a href
                '<p>كيف نكتب صفحات أطلس، ومن أين نأخذ المعلومات، وكيف نراجعها، وما حدود ما نعرضه.</p></div>'
                '<div class="container section article-text" style="padding-top:0">'
                f'<section><h2>ما أطلس؟</h2><p>مشروع تعليمي عربي مستقل يربط التاريخ بالمكان والزمن، فيه {len(items)} صفحة: {len(civs)} حضارة ودولة، و{n_t("city")} مدينة، و{n_t("person")} شخصية، و{n_t("event")} حدثًا.</p></section>'
-               f'<section><h2>المصادر والمراجعة</h2><p>كل صفحة مكتوبة بالعربية خصيصًا لأطلس، ولكل قسم مصدر واحد على الأقل من {len(d["sources"])} مصدرًا، أكثرها بريتانيكا واليونسكو والمتاحف الكبرى. وتمر كل دفعة جديدة على مراجعة مستقلة قبل النشر تقارن التواريخ والأسماء والأرقام بالمصادر.</p></section>'
+               f'<section><h2>المصادر والمراجعة</h2><p>كل صفحة مكتوبة بالعربية خصيصًا لأطلس، ولكل قسم مصدر واحد على الأقل من {len(d["sources"])} مصدرًا، أكثرها بريتانيكا واليونسكو والمتاحف الكبرى. وتمر كل دفعة جديدة على مراجعة مستقلة قبل النشر تقارن التواريخ والأسماء والأرقام بالمصادر. وفي آخر كل صفحة قسم مطويّ بعنوان «المصادر والمراجع» يسرد مراجعها بأسمائها وروابطها، ويبيّن أرقام مراجع كل قسم إن اختلفت.</p></section>'
                '<section><h2>الخريطة والصور</h2><p>الحدود التاريخية تقريبية من مشروع Historical Basemaps المفتوح بعد تعريبها وتصحيحها، واليابسة من Natural Earth. والصور من ويكيميديا كومنز مع ذكر المصوّر والرخصة، ولا نعرض صورًا متخيلة للنبي ﷺ أو للصحابة.</p></section>'
                '<p><a class="primary" href="#/method">اقرأ المنهج كاملًا ←</a></p></div>')
 os.makedirs(os.path.join(ROOT, 'method'), exist_ok=True)
@@ -164,6 +220,8 @@ core = json.loads(json.dumps(d))
 core['stats'] = {'sources': len(d['sources'])}
 core['sources'] = [{'id': s['id']} for s in d['sources']]
 text = {}
+# بيانات المصادر الكاملة (العنوان والرابط والنوع وتاريخ الاطلاع) تصل مع النصوص، فيبقى ملف الأساس خفيفًا
+text['__sources'] = [{k: s[k] for k in ('id', 'title', 'url', 'type', 'accessed') if s.get(k)} for s in d['sources']]
 for x in core['civilizations'] + core['entries']:
     x['mins'] = max(1, round(_words(x) / 180))
     text[x['id']] = x.pop('sections', [])

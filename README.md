@@ -11,6 +11,9 @@ python3 -m http.server 8080 --directory dist
 
 ثم افتح http://localhost:8080. لا يوجد تثبيت أو بناء إلزامي للتطبيق.
 
+## الدومين
+العنوان الأساسي https://atlas.byyaan.com/ مضبوط في `tools/build_pages.py` (`BASE_URL`، أو متغير البيئة `ATLAS_SITE_URL`). البناء يكتبه في canonical وog:url وsitemap.xml وrobots.txt.
+
 ## الملفات
 - dist/index.html: هيكل الموقع وRTL
 - dist/app.js: التنقل والتفاعلات والخريطة
