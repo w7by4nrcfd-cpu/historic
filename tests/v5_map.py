@@ -66,7 +66,7 @@ with sync_playwright() as p:
         pg.locator('.map-point.kind-battle:not(.stack-under)').first.click(force=True)
         pg.wait_for_timeout(900)
         ok(f'{name}: selected event shows its title', pg.evaluate("()=>{const s=document.querySelector('.map-point.is-sel span');return !!s&&getComputedStyle(s).display!=='none'}"))
-        ok(f'{name}: event timing sentence', 'قبل هذه اللقطة بنحو' in pg.inner_text('#map-selection'))
+        ok(f'{name}: event timing sentence', 'تاريخ الحدث' in pg.inner_text('#map-selection') and 'لقطة الخريطة' in pg.inner_text('#map-selection'))  # V9.4: تاريخ الحدث وسنة اللقطة في سطرين واضحين
         ls = pg.evaluate("()=>[...document.querySelectorAll('.border-label,.geo-label')].map(e=>getComputedStyle(e).letterSpacing)")
         ok(f'{name}: no letter-spacing on Arabic map labels', all(x in ('normal', '0px') for x in ls), str(set(ls)))
         ok(f'{name}: kashida on sea labels', pg.evaluate("()=>[...document.querySelectorAll('.geo-w')].some(e=>e.textContent.includes('ـ'))"))

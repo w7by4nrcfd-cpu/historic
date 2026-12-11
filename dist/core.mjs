@@ -4,7 +4,10 @@ export const dateLabel=y=>y<0?`${Math.abs(y)} ق.م`:`${y} م`;
 export const ordinal=y=>y<0?y+1:y;
 export function duration(a,b){if(!a||!b)throw new Error('No year zero');return ordinal(b)-ordinal(a)}
 export function normalize(q){return String(q).normalize('NFKD').replace(/[\u064B-\u065F\u0670]/g,'').replace(/ـ/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,x=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).toLowerCase().trim()}
-export function search(items,q,type='all'){const terms=normalize(q).split(/\s+/).filter(Boolean);return items.filter(x=>(type==='all'||x.type===type)&&terms.every(t=>normalize([x.title,x.summary,x.periodLabel,...(x.tags||[]),...(x.sections||[]).map(s=>s.text)].join(' ')).includes(t)))}
+// ترتيب حسب الصلة: العنوان المطابق كاملًا، ثم كلمة كاملة في العنوان، ثم جزء من العنوان أو اسم بديل، ثم الملخص، ثم بقية النص
+const words=s=>s.split(/[\s،,:؛.()«»\-–—]+/).filter(Boolean);
+export function relevance(x,q){const nq=normalize(q),terms=nq.split(/\s+/).filter(Boolean);if(!terms.length)return 0;const t=normalize(x.title||''),alt=normalize([x.subtitle,...(x.tags||[]),...(x.aliases||[])].filter(Boolean).join(' ')),sum=normalize([x.summary,x.periodLabel].join(' '));if(!terms.every(w=>(t+' '+alt+' '+sum+' '+normalize((x.sections||[]).map(s=>s.text).join(' '))).includes(w)))return 0;const tw=words(t);if(t===nq)return 1000;if(terms.every(w=>tw.includes(w)))return 800-Math.min(tw.length,40);if(t.includes(nq))return 600;if(terms.every(w=>t.includes(w)))return 500;if(alt&&(alt.includes(nq)||terms.every(w=>alt.includes(w))))return 400;if(sum.includes(nq))return 300;if(terms.every(w=>sum.includes(w)))return 250;return 100}
+export function search(items,q,type='all'){const terms=normalize(q).split(/\s+/).filter(Boolean),pool=items.filter(x=>type==='all'||x.type===type);if(!terms.length)return pool;return pool.map((x,i)=>[relevance(x,q),i,x]).filter(r=>r[0]>0).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).map(r=>r[2])}
 export function activeAt(items,year){return items.filter(x=>x.start<=year&&x.end>=year)}
 export function nearestFrame(year){return FRAMES.reduce((best,y)=>Math.abs(ordinal(y)-ordinal(year))<Math.abs(ordinal(best)-ordinal(year))?y:best)}
 const MAX_STEPS=20; // أطول رحلة؛ وصفحة الرحلة نفسها تقصّ التقدم على عدد محطاتها
